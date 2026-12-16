@@ -7,7 +7,8 @@ from tkinter import messagebox, ttk
 
 import tq2save
 from loc import AFFIX_CATEGORIES, FIELD_LABELS, LOC
-from tq2save import RARITIES, Session, effect_labels, rarity_ru
+from loc import from_game, to_game
+from tq2save import RARITIES, Session, effect_kinds, effect_labels, rarity_ru
 
 # Item fields that have dedicated widgets or must not be touched.
 HIDDEN_FIELDS = {"m_Level", "m_DroppedFromChangelist", "m_Seed"}
@@ -132,13 +133,15 @@ class Editor(tk.Tk):
 
         aff = ttk.LabelFrame(frame, text="Аффиксы", padding=6)
         aff.pack(fill="both", expand=True, pady=6)
-        self.aff_tree = ttk.Treeview(aff, columns=("level", "scale"), height=9, selectmode="browse")
+        self.aff_tree = ttk.Treeview(aff, columns=("level", "game", "scale"), height=9, selectmode="browse")
         self.aff_tree.heading("#0", text="Аффикс / эффект")
         self.aff_tree.heading("level", text="Уровень")
-        self.aff_tree.heading("scale", text="Значение")
-        self.aff_tree.column("#0", width=460)
-        self.aff_tree.column("level", width=70, anchor="e")
-        self.aff_tree.column("scale", width=100, anchor="e")
+        self.aff_tree.heading("game", text="В игре")
+        self.aff_tree.heading("scale", text="В сейве")
+        self.aff_tree.column("#0", width=420)
+        self.aff_tree.column("level", width=65, anchor="e")
+        self.aff_tree.column("game", width=75, anchor="e")
+        self.aff_tree.column("scale", width=85, anchor="e")
         self.aff_tree.pack(fill="both", expand=True)
         self.aff_tree.bind("<<TreeviewSelect>>", lambda _: self.on_affix_select())
 
@@ -267,11 +270,13 @@ class Editor(tk.Tk):
             cat = str(a["Category"]).split("::")[-1] if "Category" in a else ""
             title = LOC.affix_title(a["pAffix"])
             text = f"{AFFIX_CATEGORIES.get(cat, cat).capitalize()} аффикс" + (f" «{title}»" if title else "")
-            iid = self.aff_tree.insert("", "end", text=text, values=(a["Level"], ""), open=True)
+            iid = self.aff_tree.insert("", "end", text=text, values=(a["Level"], "", ""), open=True)
             self.aff_nodes[iid] = (ai, None)
             labels = effect_labels(a)
+            kinds = effect_kinds(a)
             for ei, eff in enumerate(a["AffixEffectInstances"].items):
-                cid = self.aff_tree.insert(iid, "end", text=labels[ei], values=("", _fmt(eff["Scale"])))
+                cid = self.aff_tree.insert(iid, "end", text=labels[ei],
+                                           values=("", _game(kinds[ei], eff["Scale"]), _fmt(eff["Scale"])))
                 self.aff_nodes[cid] = (ai, ei)
                 if select == (ai, ei):
                     self.aff_tree.selection_set(cid)
@@ -292,8 +297,9 @@ class Editor(tk.Tk):
             self.aff_edit_label.configure(text="Уровень аффикса:")
             self.aff_value.set(str(a["Level"]))
         else:
-            self.aff_edit_label.configure(text="Значение эффекта:")
-            self.aff_value.set(_fmt(a["AffixEffectInstances"].items[ei]["Scale"]))
+            kind = effect_kinds(a)[ei]
+            self.aff_edit_label.configure(text="Значение (как в игре, %):" if kind else "Значение (как в игре):")
+            self.aff_value.set(_fmt(round(to_game(kind, a["AffixEffectInstances"].items[ei]["Scale"]), 4)))
 
     # ------------------------------------------------------------ edits
 
@@ -337,7 +343,8 @@ class Editor(tk.Tk):
             if ei is None:
                 a["Level"] = int(raw)
             else:
-                a["AffixEffectInstances"].items[ei]["Scale"] = float(raw)
+                kind = effect_kinds(a)[ei]
+                a["AffixEffectInstances"].items[ei]["Scale"] = from_game(kind, float(raw.rstrip("%").strip()))
         except ValueError:
             messagebox.showerror("Неверное значение", "Нужно число")
             return
@@ -443,6 +450,13 @@ def _fmt(v):
     if isinstance(v, float):
         return f"{v:g}"
     return str(v)
+
+
+def _game(kind, scale):
+    """In-game number for the 'В игре' column."""
+    v = to_game(kind, scale)
+    s = f"{v:.1f}".rstrip("0").rstrip(".")
+    return s + " %" if kind else s
 
 
 if __name__ == "__main__":

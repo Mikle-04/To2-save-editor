@@ -11,6 +11,7 @@ import zlib
 
 import gvas
 from gvas import Container, ItemHandle, SaveFile, Struct
+import loc
 from loc import LOC
 
 SAVE_DIR = os.path.expandvars(r"%LOCALAPPDATA%\TQ2\Saved\SaveGames")
@@ -85,13 +86,22 @@ def rarity_ru(rarity):
     return LOC.rarity(rarity) or rarity or ""
 
 
+def effect_templates(affix):
+    effs = affix["AffixEffectInstances"].items
+    return LOC.effect_texts_for(affix["pAffix"], len(effs),
+                                [e["pSoftGameplayEffect"][1] if e["pSoftGameplayEffect"] else None for e in effs])
+
+
+def effect_kinds(affix):
+    """Per effect: how Scale maps to the in-game number ('perc0', 'perc1', ... or None)."""
+    return [loc.value_kind(t) for t in effect_templates(affix)]
+
+
 def effect_labels(affix):
     """Russian text per effect of an affix instance (falls back to the effect id)."""
     effs = affix["AffixEffectInstances"].items
-    texts = LOC.effect_texts_for(affix["pAffix"], len(effs),
-                                 [e["pSoftGameplayEffect"][1] if e["pSoftGameplayEffect"] else None for e in effs])
     return [LOC.render(t, e["Scale"]) if t else pretty_effect(e["pSoftGameplayEffect"])
-            for e, t in zip(effs, texts)]
+            for e, t in zip(effs, effect_templates(affix))]
 
 
 def affix_label(affix):

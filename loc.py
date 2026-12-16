@@ -218,7 +218,7 @@ class Loc:
                 cores = _cores(n)
                 out[i] = next((self.by_core[c] for c in cores if c in self.by_core), None) \
                     or next((MANUAL[c] for c in cores if c in MANUAL), None)
-            if i < n_effects and out[i] and STAT_ONLY in out[i] and not re.search("[а-яА-Я]", out[i]):
+            if i < n_effects and out[i] and not re.search("[а-яА-Я]", out[i]):
                 core = re.sub(r"^affix_", "", affix_path.rsplit(".", 1)[-1][3:])
                 out[i] = MANUAL_STAT.get(core, out[i])
         return out
@@ -246,9 +246,7 @@ class Loc:
         if n_effects == 1 and not out[0]:
             m = re.match(r"affix_(?!1_)(.+)$", short)
             if m:
-                t = self.get(m.group(1), "st_stat_collection")
-                # Stat-collection affixes keep a roll coefficient in Scale, not the shown value.
-                out[0] = STAT_ONLY + t if t else None
+                out[0] = self.get(m.group(1), "st_stat_collection")
         return out
 
     def affix_title(self, affix_path):
@@ -264,17 +262,22 @@ class Loc:
 
     @staticmethod
     def render(text, value):
-        """Substitute {Value} with formatting hints and strip markup.
+        """Substitute {Value} the way the game's text formatter does and strip markup.
 
-        Texts marked STAT_ONLY are shown without a number: their Scale is a
-        coefficient, not the value the game displays.
+        fmt(perc1) shows a multiplier as (x - 1) * 100 %, fmt(perc0) a fraction as
+        x * 100 %, max_frac=N limits decimals (checked against in-game tooltips).
         """
-        if text.startswith(STAT_ONLY):
-            text, value = text[len(STAT_ONLY):], None
-
-        def num(v, sign):
-            s = f"{v:.0f}" if abs(v - round(v)) < 1e-6 or abs(v) >= 100 else f"{v:.1f}"
-            return ("+" + s) if sign and v >= 0 else s
+        def num(v, fmt):
+            v = to_game(value_kind_of(fmt), v)
+            m = re.search(r"max_frac=(\d)", fmt)
+            if m:
+                s = f"{v:.{int(m.group(1))}f}"
+                s = s.rstrip("0").rstrip(".") if "." in s else s
+            else:
+                s = f"{v:.0f}" if abs(v - round(v)) < 1e-6 or abs(v) >= 100 else f"{v:.1f}"
+            if s in ("-0", ""):
+                s = "0"
+            return ("+" + s) if "sign" in fmt and v >= 0 else s
 
         def plural(m):
             forms = dict(x.split("=", 1) for x in m.group(1).split(",") if "=" in x)
@@ -293,7 +296,7 @@ class Loc:
             fmt = m.group(2) or ""
             if value is None:
                 return ""
-            s = num(value, "sign" in fmt)
+            s = num(value, fmt)
             return s + "%" if "perc" in fmt else s
 
         out = re.sub(r"\{\w+\}\|plural\(([^)]*)\)", plural, text)
@@ -306,7 +309,37 @@ class Loc:
         return out[:1].upper() + out[1:]
 
 
-STAT_ONLY = "\x00stat\x00"
+def value_kind_of(fmt):
+    """'perc0' / 'perc1' / 'perc100' from a fmt(...) argument list, else None."""
+    m = re.search(r"perc(100|0|1)\b", fmt or "")
+    return "perc" + m.group(1) if m else None
+
+
+def value_kind(template):
+    """How the {Value} of a tooltip template maps to the stored Scale."""
+    if not template:
+        return None
+    m = re.search(r"\{Value\}\|fmt\(([^)]*)\)", template, re.I)
+    return value_kind_of(m.group(1)) if m else None
+
+
+def to_game(kind, v):
+    """Stored Scale -> number shown in the game."""
+    if kind == "perc1":
+        return (v - 1.0) * 100.0
+    if kind == "perc0":
+        return v * 100.0
+    return v
+
+
+def from_game(kind, x):
+    """Number as shown in the game -> stored Scale."""
+    if kind == "perc1":
+        return 1.0 + x / 100.0
+    if kind == "perc0":
+        return x / 100.0
+    return x
+
 
 # Effects the game's ru CSV has no text for (own wording).
 MANUAL = {
@@ -316,10 +349,11 @@ MANUAL = {
     "PerStunChance": "{Value}|fmt(sign=true)% к вероятности оглушения",
     "Energy": "{Value}|fmt(sign=true) ед. энергии",
 }
+# Stat texts with an English-only entry in the ru CSV; formats copied from the source string.
 MANUAL_STAT = {
-    "AddAllResistances": STAT_ONLY + "ко всем видам сопротивляемости",
-    "AddSkillProjectileDamage": STAT_ONLY + "к урону умений со снарядами",
-    "IncreasedProjectileSpeed": STAT_ONLY + "к скорости снарядов",
+    "AddAllResistances": "{Value}|fmt(sign,perc0,max_frac=0) ко всем видам сопротивляемости",
+    "AddSkillProjectileDamage": "{Value}|fmt(sign,max_frac=0) к урону умений со снарядами",
+    "IncreasedProjectileSpeed": "+{Value}|fmt(perc1,max_frac=0) к скорости снарядов",
 }
 
 
