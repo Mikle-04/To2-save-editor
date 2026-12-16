@@ -33,7 +33,8 @@ class AffixPicker(tk.Toplevel):
         self.lb.pack(fill="both", expand=True, padx=8)
         self.lb.bind("<Double-Button-1>", lambda _: self.pick())
 
-        ttk.Label(self, text="Аффикс копируется с предмета из этого сейва вместе с уровнем и силой; потом их можно поменять.",
+        ttk.Label(self, text="Аффикс копируется с предмета из сейва или из бэкапов редактора (проданные вещи) "
+                             "вместе с уровнем и значением; потом их можно поменять.",
                   foreground="#666").pack(fill="x", padx=8, pady=4)
         ttk.Button(self, text="Добавить", command=self.pick).pack(pady=(0, 8))
         self.refresh()

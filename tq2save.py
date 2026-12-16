@@ -420,14 +420,42 @@ class Session:
         for c in self.containers:
             yield from c.items()
 
-    def affix_library(self):
-        """Every distinct affix found on any item, keyed by display text."""
-        lib = {}
-        for it in self.all_items():
-            for a in it.affixes or []:
-                key = f"{affix_label(a)}   [ур. {a['Level']}]  — с предмета «{it.name}»"
-                lib.setdefault(key, a)
-        return dict(sorted(lib.items()))
+    def backup_dir(self):
+        return os.path.join(os.path.dirname(self.save_dir), "EditorBackups")
+
+    def affix_library(self, include_backups=True):
+        """Every distinct affix found on any item, keyed by display text.
+
+        Editor backups of this character are scanned too, so affixes of items
+        that were sold or replaced since stay available.
+        """
+        lib, seen = {}, set()
+
+        def add(items, suffix=""):
+            for it in items:
+                for a in it.affixes or []:
+                    ident = (a["pAffix"], a["Level"], tuple(e["Scale"] for e in a["AffixEffectInstances"].items))
+                    if ident in seen:
+                        continue
+                    seen.add(ident)
+                    lib[f"{affix_label(a)}   [ур. {a['Level']}]  — с предмета «{it.name}»{suffix}"] = a
+
+        add(self.all_items())
+        if include_backups:
+            name = self.base + "_Data_Player.sav"
+            for path in sorted(glob.glob(os.path.join(self.backup_dir(), "*", name)), reverse=True):
+                try:
+                    old = LoadedFile(path)
+                except Exception:
+                    continue
+                add((Item(ItemContainer(old, p, ""), e)
+                     for kind, obj in old.data_objects() if kind == "PlayerState"
+                     for p in obj.props
+                     if p.name in ("m_Inventories", "m_Equipment") and isinstance(p.value, Struct)
+                     and "ItemsBySlot" in p.value
+                     for e in p.value["ItemsBySlot"].items),
+                    "  (из бэкапа)")
+        return dict(sorted(lib.items(), key=lambda kv: kv[0].lower()))
 
     def save_all(self):
         stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
